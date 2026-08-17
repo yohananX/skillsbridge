@@ -1,0 +1,334 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------
+// BetterAuth core tables
+// ---------------------------------------------------------------
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  bio      String?
+  location String?
+
+  teachingSkills       TeachingSkill[]
+  sentRequests         MentorshipRequest[] @relation("LearnerRequests")
+  receivedRequests     MentorshipRequest[] @relation("MentorRequests")
+  mentorshipsAsMentor  Mentorship[]        @relation("MentorRelations")
+  mentorshipsAsLearner Mentorship[]        @relation("LearnerRelations")
+  messages             Message[]
+  notifications        Notification[]
+  reviewsReceived      Review[]            @relation("MentorReviews")
+  reviewsGiven         Review[]            @relation("LearnerReviews")
+  sessionsCreated      MentorshipSession[]
+  submissions          TaskSubmission[]
+
+  accounts Account[]
+  sessions Session[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------
+// Domain models
+// ---------------------------------------------------------------
+
+enum PricingType {
+  FREE
+  PAID
+}
+
+enum DeliveryMode {
+  ONLINE
+  PHYSICAL
+  BOTH
+}
+
+enum RequestStatus {
+  PENDING
+  CHANGES_REQUESTED
+  ACCEPTED
+  DECLINED
+  AGREED
+}
+
+enum MentorshipStatus {
+  ACTIVE
+  COMPLETED
+}
+
+enum PlanItemStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum TaskStatus {
+  OPEN
+  SUBMITTED
+  COMPLETED
+}
+
+enum SessionStatus {
+  UPCOMING
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationType {
+  NEW_REQUEST
+  REQUEST_ACCEPTED
+  REQUEST_DECLINED
+  CHANGES_REQUESTED
+  MENTORSHIP_ACTIVATED
+  NEW_MESSAGE
+  NEW_TASK
+  TASK_FEEDBACK
+  NEW_SESSION
+  MENTORSHIP_COMPLETED
+  REVIEW_RECEIVED
+}
+
+model Skill {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+
+  offerings TeachingSkill[]
+  reviews   Review[]
+}
+
+model TeachingSkill {
+  id           String       @id @default(cuid())
+  userId       String
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skillId      String
+  skill        Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  description  String?
+  pricingType  PricingType  @default(FREE)
+  price        Float?
+  mode         DeliveryMode @default(ONLINE)
+  availability String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  requests    MentorshipRequest[]
+  mentorships Mentorship[]
+
+  @@unique([userId, skillId])
+  @@index([skillId])
+}
+
+model MentorshipRequest {
+  id                 String        @id @default(cuid())
+  learnerId          String
+  learner            User          @relation("LearnerRequests", fields: [learnerId], references: [id], onDelete: Cascade)
+  mentorId           String
+  mentor             User          @relation("MentorRequests", fields: [mentorId], references: [id], onDelete: Cascade)
+  teachingSkillId    String
+  teachingSkill      TeachingSkill @relation(fields: [teachingSkillId], references: [id], onDelete: Cascade)
+  goal               String
+  whatToLearn        String
+  preferredSchedule  String
+  deliveryPreference DeliveryMode  @default(ONLINE)
+  message            String?
+  note               String?
+  status             RequestStatus @default(PENDING)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  mentorship Mentorship?
+
+  @@index([mentorId, status])
+  @@index([learnerId, status])
+}
+
+model Mentorship {
+  id              String            @id @default(cuid())
+  requestId       String            @unique
+  request         MentorshipRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  mentorId        String
+  mentor          User              @relation("MentorRelations", fields: [mentorId], references: [id], onDelete: Cascade)
+  learnerId       String
+  learner         User              @relation("LearnerRelations", fields: [learnerId], references: [id], onDelete: Cascade)
+  teachingSkillId String
+  teachingSkill   TeachingSkill     @relation(fields: [teachingSkillId], references: [id], onDelete: Restrict)
+  goal            String
+  startDate       DateTime?
+  schedule        String?
+  duration        String?
+  pricingType     PricingType       @default(FREE)
+  price           Float?
+  mode            DeliveryMode      @default(ONLINE)
+  note            String?
+  status          MentorshipStatus  @default(ACTIVE)
+  completedAt     DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  planItems LearningPlanItem[]
+  tasks     Task[]
+  messages  Message[]
+  sessions  MentorshipSession[]
+  review    Review?
+
+  @@index([mentorId])
+  @@index([learnerId])
+}
+
+model LearningPlanItem {
+  id           String         @id @default(cuid())
+  mentorshipId String
+  mentorship   Mentorship     @relation(fields: [mentorshipId], references: [id], onDelete: Cascade)
+  title        String
+  position     Int            @default(0)
+  status       PlanItemStatus @default(NOT_STARTED)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([mentorshipId, position])
+}
+
+model Task {
+  id           String     @id @default(cuid())
+  mentorshipId String
+  mentorship   Mentorship @relation(fields: [mentorshipId], references: [id], onDelete: Cascade)
+  title        String
+  description  String?
+  dueDate      DateTime?
+  resourceLink String?
+  status       TaskStatus @default(OPEN)
+  feedback     String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  submission TaskSubmission?
+
+  @@index([mentorshipId])
+}
+
+model TaskSubmission {
+  id            String   @id @default(cuid())
+  taskId        String   @unique
+  task          Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  submittedById String
+  submittedBy   User     @relation(fields: [submittedById], references: [id], onDelete: Cascade)
+  text          String?
+  link          String?
+  filePath      String?
+  fileName      String?
+  createdAt     DateTime @default(now())
+}
+
+model Message {
+  id           String     @id @default(cuid())
+  mentorshipId String
+  mentorship   Mentorship @relation(fields: [mentorshipId], references: [id], onDelete: Cascade)
+  senderId     String
+  sender       User       @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  content      String
+  filePath     String?
+  fileName     String?
+  createdAt    DateTime   @default(now())
+
+  @@index([mentorshipId, createdAt])
+}
+
+model MentorshipSession {
+  id           String        @id @default(cuid())
+  mentorshipId String
+  mentorship   Mentorship    @relation(fields: [mentorshipId], references: [id], onDelete: Cascade)
+  date         DateTime
+  time         String?
+  mode         DeliveryMode  @default(ONLINE)
+  meetingLink  String?
+  location     String?
+  status       SessionStatus @default(UPCOMING)
+  createdById  String
+  createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([mentorshipId])
+}
+
+model Review {
+  id           String     @id @default(cuid())
+  mentorshipId String     @unique
+  mentorship   Mentorship @relation(fields: [mentorshipId], references: [id], onDelete: Cascade)
+  mentorId     String
+  mentor       User       @relation("MentorReviews", fields: [mentorId], references: [id], onDelete: Cascade)
+  learnerId    String
+  learner      User       @relation("LearnerReviews", fields: [learnerId], references: [id], onDelete: Cascade)
+  skillId      String
+  skill        Skill      @relation(fields: [skillId], references: [id], onDelete: Restrict)
+  rating       Int
+  text         String?
+  createdAt    DateTime   @default(now())
+
+  @@index([mentorId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  message   String?
+  href      String?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, read])
+}
